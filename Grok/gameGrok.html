@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Grok Platformer 200 строк</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0a0a1f;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      color: #eee;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+      border: 2px solid #444;
+    }
+    #ui {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: 20px;
+      text-shadow: 0 0 6px #0f0;
+    }
+    #win {
+      position: absolute;
+      inset: 0;
+      background: rgba(0,0,0,0.85);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      font-size: 48px;
+      color: #0f8;
+      text-shadow: 0 0 15px #0f8;
+    }
+  </style>
+</head>
+<body>
+
+<div id="ui">Счёт: <span id="score">0</span></div>
+<div id="win">
+  <div>ПОБЕДА!</div>
+  <div style="font-size:28px;margin:20px;">Собрано монет: <span id="final-score">0</span></div>
+  <button onclick="location.reload()" style="font-size:24px;padding:12px 30px;cursor:pointer;">
+    Играть снова
+  </button>
+</div>
+
+<canvas id="c" width="900" height="500"></canvas>
+
+<script>
+// --------------------------------------------------
+// Основные переменные
+// --------------------------------------------------
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const winScreen = document.getElementById('win');
+const finalScoreEl = document.getElementById('final-score');
+
+let player = {
+  x: 60,
+  y: 300,
+  w: 28,
+  h: 40,
+  vx: 0,
+  vy: 0,
+  onGround: false,
+  facingRight: true,
+  frame: 0
+};
+
+const GRAVITY = 0.68;
+const JUMP = -14.5;
+const SPEED = 4.8;
+
+let keys = {};
+let score = 0;
+
+// Платформы (x, y, w, h, moving?)
+const platforms = [
+  {x:0,   y:460, w:900, h:40,  move:0},
+  {x:120, y:380, w:160, h:18,  move:0},
+  {x:340, y:320, w:140, h:18,  move:0},
+  {x:520, y:260, w:180, h:18,  move:0.8},
+  {x:680, y:180, w:120, h:18,  move:0},
+  {x:200, y:140, w:100, h:18,  move:-1.2},
+  {x:40,  y:220, w:130, h:18,  move:0}
+];
+
+// Монетки
+let coins = [
+  {x:180, y:340, r:12, taken:false},
+  {x:400, y:280, r:12, taken:false},
+  {x:620, y:220, r:12, taken:false},
+  {x:740, y:140, r:12, taken:false},
+  {x:280, y:100, r:12, taken:false}
+];
+
+// --------------------------------------------------
+// Ввод
+// --------------------------------------------------
+window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+window.addEventListener('keyup',   e => keys[e.key.toLowerCase()] = false);
+
+// Простой "звук" прыжка
+function playJump() {
+  const osc = new (window.AudioContext || window.webkitAudioContext)();
+  const node = osc.createOscillator();
+  node.type = 'square';
+  node.frequency.value = 680;
+  node.connect(osc.destination);
+  node.start();
+  node.stop(osc.currentTime + 0.07);
+}
+
+// --------------------------------------------------
+// Физика и логика
+// --------------------------------------------------
+function update() {
+  // Движение по горизонтали
+  player.vx = 0;
+  if (keys['a'] || keys['arrowleft'])  player.vx = -SPEED;
+  if (keys['d'] || keys['arrowright']) player.vx =  SPEED;
+
+  if (player.vx !== 0) {
+    player.facingRight = player.vx > 0;
+    player.frame = (player.frame + 0.18) % 4;
+  } else {
+    player.frame = 0;
+  }
+
+  // Прыжок
+  if ((keys[' '] || keys['w'] || keys['arrowup']) && player.onGround) {
+    player.vy = JUMP;
+    player.onGround = false;
+    playJump();
+  }
+
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // Стены уровня
+  if (player.x < 0)               player.x = 0;
+  if (player.x > canvas.width - player.w) player.x = canvas.width - player.w;
+
+  // Падение вниз → рестарт
+  if (player.y > canvas.height + 100) {
+    player.x = 60;
+    player.y = 300;
+    player.vy = 0;
+    score = 0;
+    scoreEl.textContent = score;
+    coins.forEach(c => c.taken = false);
+  }
+
+  // Коллизии с платформами
+  player.onGround = false;
+  for (let pl of platforms) {
+    // Двигающиеся платформы
+    if (pl.move) {
+      pl.x += pl.move;
+      if (pl.x < 20 || pl.x > canvas.width - pl.w - 20) pl.move *= -1;
+    }
+
+    if (
+      player.x + player.w > pl.x &&
+      player.x < pl.x + pl.w &&
+      player.y + player.h > pl.y &&
+      player.y + player.h < pl.y + pl.h + player.vy &&
+      player.vy >= 0
+    ) {
+      player.y = pl.y - player.h;
+      player.vy = 0;
+      player.onGround = true;
+    }
+  }
+
+  // Монетки
+  for (let coin of coins) {
+    if (!coin.taken &&
+        Math.hypot(
+          player.x + player.w/2 - coin.x,
+          player.y + player.h/2 - coin.y
+        ) < player.w/2 + coin.r + 8
+    ) {
+      coin.taken = true;
+      score += 10;
+      scoreEl.textContent = score;
+      playJump(); // лёгкий звук
+    }
+  }
+
+  // Победа (дошёл до правого края + все монетки)
+  if (player.x > canvas.width - 120 && coins.every(c => c.taken)) {
+    finalScoreEl.textContent = score;
+    winScreen.style.display = 'flex';
+  }
+}
+
+// --------------------------------------------------
+// Отрисовка
+// --------------------------------------------------
+function draw() {
+  // Фон
+  ctx.fillStyle = '#0a0a1f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Платформы
+  ctx.fillStyle = '#3a5c8c';
+  for (let pl of platforms) {
+    ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
+    ctx.strokeStyle = '#5a8cec';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(pl.x, pl.y, pl.w, pl.h);
+  }
+
+  // Монетки
+  ctx.fillStyle = '#ffeb3b';
+  ctx.strokeStyle = '#ffb300';
+  for (let coin of coins) {
+    if (!coin.taken) {
+      ctx.beginPath();
+      ctx.arc(coin.x, coin.y, coin.r, 0, Math.PI*2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Игрок (простая анимация)
+  ctx.save();
+  ctx.translate(player.x + player.w/2, player.y + player.h/2);
+  if (!player.facingRight) ctx.scale(-1, 1);
+
+  // Тело
+  ctx.fillStyle = '#e91e63';
+  ctx.fillRect(-player.w/2, -player.h/2, player.w, player.h);
+
+  // Голова
+  ctx.fillStyle = '#ffeb3b';
+  ctx.beginPath();
+  ctx.arc(0, -player.h/2 + 12, 14, 0, Math.PI*2);
+  ctx.fill();
+
+  // Глаза
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.arc(-5, -player.h/2 + 10, 4, 0, Math.PI*2);
+  ctx.arc( 5, -player.h/2 + 10, 4, 0, Math.PI*2);
+  ctx.fill();
+
+  // Ноги (анимация)
+  ctx.strokeStyle = '#c2185b';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  let legOffset = Math.sin(player.frame * Math.PI * 2) * 6;
+  ctx.moveTo(-8, player.h/2 - 8);
+  ctx.lineTo(-8 + legOffset, player.h/2 + 4);
+  ctx.moveTo( 8, player.h/2 - 8);
+  ctx.lineTo( 8 - legOffset, player.h/2 + 4);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
