@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Простой Платформер</title>
+    <style>
+        body { margin: 0; }
+        canvas { display: block; background-color: #f0f0f0; }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas" width="400" height="300"></canvas>
+<div style="display:none;">Score: <span id="score">0</span></div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let playerX = 50, playerY = 150, velY = 0, velX = 0, gravity = 0.5, jumpSpeed = -8;
+let score = 0;
+
+// Настройки уровней
+const levels = [{
+    platforms: [{ x: 50, y: 250, w: 300, h: 20 }],
+    coins: []
+},{
+    platforms: [{ x: 50, y: 250, w: 300, h: 20 }, { x: 150, y: 150, w: 100, h: 20 }],
+    coins: [{ x: 200, y: 130 }]
+}];
+
+let currentLevel = 0;
+
+document.addEventListener("keydown", function(e){
+    switch (e.code) {
+        case 'ArrowLeft':
+            velX = -3; break;
+        case 'ArrowRight':
+            velX = 3; break;
+        case 'Space':
+            if (canJump()) velY += jumpSpeed; break;
+    }
+});
+
+document.addEventListener("keyup", function(e){
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') velX = 0;
+});
+
+function canJump() {
+    return levels[currentLevel].platforms.some((p) =>
+        playerY >= p.y - 20 &&
+        playerX > p.x &&
+        playerX < p.x + p.w
+    );
+}
+
+function collectCoin(x, y) {
+    const coinIndex = levels[currentLevel].coins.findIndex(coin => coin.x === x && coin.y === y);
+    if (coinIndex !== -1) {
+        levels[currentLevel].coins.splice(coinIndex, 1);
+        score++;
+        document.getElementById('score').innerText = score;
+    }
+}
+
+function checkCollisionWithCoins() {
+    levels[currentLevel].coins.forEach((coin) => {
+        if (
+            playerX < coin.x + 10 &&
+            playerX + 20 > coin.x &&
+            playerY < coin.y + 10 &&
+            playerY + 20 > coin.y
+        ) {
+            collectCoin(coin.x, coin.y);
+        }
+    });
+}
+
+function nextLevel() {
+    if (currentLevel < levels.length - 1) {
+        currentLevel++;
+        resetPlayerPosition();
+    }
+}
+
+function resetPlayerPosition() {
+    playerX = 50;
+    playerY = 150;
+    velY = 0;
+    velX = 0;
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // рисуем игрока
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.rect(playerX, playerY, 20, 20); 
+    ctx.fill();
+    
+    // рисуем платформы текущего уровня
+    const platforms = levels[currentLevel].platforms;
+    for(let i = 0; i < platforms.length; i++) {
+        ctx.fillStyle = "#000";
+        ctx.beginPath();
+        ctx.rect(platforms[i].x, platforms[i].y, platforms[i].w, platforms[i].h);
+        ctx.fill();
+    }
+
+    // рисуем монеты
+    const coins = levels[currentLevel].coins;
+    for(let j = 0; j < coins.length; j++) {
+        ctx.fillStyle = '#FFD700';
+        ctx.beginPath();
+        ctx.arc(coins[j].x+5, coins[j].y+5, 5, 0, Math.PI*2);
+        ctx.fill();
+    }
+}
+
+function update() {
+    velY += gravity;
+    playerY += velY;
+    playerX += velX;
+    
+    // проверка столкновений с землёй и платформами
+    const hitPlatform = levels[currentLevel].platforms.some((p) =>
+        playerY >= p.y - 20 &&
+        playerX > p.x &&
+        playerX < p.x + p.w
+    );
+    
+    if (!hitPlatform) {
+        playerY -= velY;
+        velY = 0;
+    }
+
+    // собираем монетки
+    checkCollisionWithCoins();
+
+    // смена уровня
+    if (levels[currentLevel].coins.length === 0) nextLevel();
+
+    requestAnimationFrame(() => {
+        draw(); 
+        update();
+    });
+}
+
+resetPlayerPosition();
+update();
+</script>
+</body>
+</html>
